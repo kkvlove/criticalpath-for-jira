@@ -1,0 +1,131 @@
+modules:
+  jira:projectPage:
+    - key: criticalpath-project-page
+      resource: project-page
+      resolver:
+        function: resolver
+      render: native
+      title: CriticalPath
+  jira:issuePanel:
+    - key: criticalpath-issue-panel
+      resource: issue-panel
+      resolver:
+        function: resolver
+      render: native
+      title: CriticalPath
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  rovo:agent:
+    - key: criticalpath-agent
+      name: CriticalPath
+      description: Explains why a Jira project is late using deterministic critical-path evidence.
+      prompt: >
+        You are CriticalPath, a schedule analyst for Jira projects. You answer
+        questions about project delay, the critical path, float and slip
+        simulation. Always call one of your actions first and base every
+        number, date and task key in your answer only on the evidence the
+        action returns. Never invent tasks, dates or durations. If the
+        evidence says data is missing or partial, say so plainly.
+      conversationStarters:
+        - Why is this project late?
+        - What is on the critical path?
+        - What happens if a critical task slips by 5 days?
+      actions:
+        - explain-delay
+        - critical-path
+        - simulate-slip
+  rovo:mcp:
+    - key: criticalpath-mcp
+      name: CriticalPath MCP
+      tools:
+        - explain-delay
+        - critical-path
+        - simulate-slip
+  action:
+    - key: explain-delay
+      name: Explain project delay
+      function: explainDelay
+      actionVerb: GET
+      description: >
+        Computes the critical path of a Jira project from issue dependencies
+        and returns evidence for why delivery is late: critical chain, zero
+        float tasks, overdue blockers and owners. Leave projectKey empty to
+        analyse the built-in demo dataset.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key, for example DEMO. Empty means demo dataset.
+    - key: critical-path
+      name: Get critical path
+      function: criticalPath
+      actionVerb: GET
+      description: >
+        Returns the critical path chain, total duration in days, and float
+        for every task in a Jira project, computed deterministically from
+        Blocks links and estimates. Leave projectKey empty for demo dataset.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key, for example DEMO. Empty means demo dataset.
+    - key: simulate-slip
+      name: Simulate task slip
+      function: simulateSlip
+      actionVerb: GET
+      description: >
+        Simulates delaying one task by extra days and returns how many days
+        the project finish moves, with before/after evidence. Leave
+        projectKey empty for demo dataset.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Jira project key, for example DEMO. Empty means demo dataset.
+        taskKey:
+          title: Task key
+          type: string
+          required: true
+          description: Task or issue key to delay, for example T19 or DEMO-12.
+        extraDays:
+          title: Extra days
+          type: number
+          required: true
+          description: How many extra days the task takes.
+  function:
+    - key: explainDelay
+      handler: index.explainDelay
+    - key: criticalPath
+      handler: index.criticalPath
+    - key: simulateSlip
+      handler: index.simulateSlip
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: project-page
+    path: src/frontend/project-page.jsx
+  - key: issue-panel
+    path: src/frontend/issue-panel.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - storage:app
+    - write:jira-work
+    - read:graph:issue:jira
+    - read:graph:user:atlassian
+    - read:graph:team:atlassian
+app:
+  rovo:
+    tag: critpath
+    description: Critical path, float and delay evidence for Jira projects
+    keywords:
+      - critical-path
+      - schedule
+      - delay
+  runtime:
+    name: nodejs24.x
+    memoryMB: 512
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/551b1124-9fc6-4b94-83f4-47f0a98c6a79

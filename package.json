@@ -1,0 +1,17 @@
+{
+  "name": "criticalpath-for-jira",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CriticalPath for Jira — deterministic critical-path intelligence with Rovo agent and MCP tools",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/cpm.test.js"
+  },
+  "dependencies": {
+    "@forge/api": "^6.0.0",
+    "@forge/bridge": "^5.0.0",
+    "@forge/react": "^11.0.0",
+    "@forge/resolver": "^1.6.0"
+  }
+}
