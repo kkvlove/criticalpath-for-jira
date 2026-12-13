@@ -21,25 +21,52 @@ const storage = storageImport ?? forgeApi?.storage;
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+// One dataset scope everywhere (project page, issue panel, Rovo, MCP):
+// 'auto' (the default) uses the seeded demo dataset when the project has
+// criticalpath-demo issues, otherwise all project issues. Explicit
+// 'demo'/'all' from the Dataset selector still win. This keeps the
+// headline duration identical on every surface during a demo.
+export async function resolveScope(projectKey, mode) {
+  if (mode === 'demo' || mode === 'all') {
+    return { effectiveMode: mode, ...(await fetchProjectIssues(projectKey, mode)) };
+  }
+  const demo = await fetchProjectIssues(projectKey, 'demo');
+  if (demo.issues.length) return { effectiveMode: 'demo', ...demo };
+  return { effectiveMode: 'all', ...(await fetchProjectIssues(projectKey, 'all')) };
+}
+
+const SCOPE_LABELS = {
+  demo: 'Demo dataset issues only',
+  all: 'All issues in this project',
+  builtin: 'Built-in demo dataset',
+};
+
 async function analyseProject(projectKey, mode) {
   if (!projectKey) {
-    return analyse(demoTasks(), {
+    const a = analyse(demoTasks(), {
       source: 'demo-dataset',
       projectName: DEMO_PROJECT.name,
       startDate: DEMO_PROJECT.start_date,
       today: todayIso(),
       notes: ['Built-in demo dataset (33-task viaduct programme). Pass a projectKey to analyse a real Jira project.'],
     });
+    a.effectiveMode = 'builtin';
+    a.scopeLabel = SCOPE_LABELS.builtin;
+    return a;
   }
-  const { issues, truncated, cap } = await fetchProjectIssues(projectKey, mode || 'all');
+  const { issues, truncated, cap, effectiveMode } = await resolveScope(projectKey, mode);
+  mode = effectiveMode;
   if (!issues.length && mode === 'demo') {
-    return analyse(demoTasks(), {
+    const a = analyse(demoTasks(), {
       source: 'demo-dataset',
       projectKey,
       projectName: DEMO_PROJECT.name,
       today: todayIso(),
       notes: ['Demo issues not seeded in this project yet; showing the built-in dataset. Use "Load demo dataset" on the CriticalPath project page to create them.'],
     });
+    a.effectiveMode = 'builtin';
+    a.scopeLabel = SCOPE_LABELS.builtin;
+    return a;
   }
   const { tasks, notes, earliestCreated } = issuesToTasks(issues);
   if (truncated) {
@@ -72,7 +99,10 @@ async function analyseProject(projectKey, mode) {
     tasks.filter((t) => t.assigneeAccountId)
       .map((t) => [t.assigneeAccountId, t.assignee])
   );
-  await attachBaseline(analysis, projectKey, mode || 'all');
+  analysis.effectiveMode = mode;
+  analysis.scopeLabel = SCOPE_LABELS[mode];
+  analysis.notes.unshift(`Dataset scope: ${SCOPE_LABELS[mode]} (${analysis.taskCount} tasks). Project page, issue panel and Rovo all use this same scope by default.`);
+  await attachBaseline(analysis, projectKey, mode);
   return analysis;
 }
 
@@ -109,20 +139,21 @@ function inputsOf(payload) {
 
 export async function explainDelay(payload) {
   const { projectKey } = inputsOf(payload);
-  const analysis = await analyseProject(projectKey, projectKey ? 'all' : undefined);
+  const analysis = await analyseProject(projectKey, undefined);
   const evidence = explainEvidence(analysis);
   let graph = null;
   if (analysis.assigneeAccountIds?.length) {
     graph = await ownerGraphContext(analysis.assigneeAccountIds, analysis.assigneeNames);
   }
-  return { ...evidence, source: analysis.source, projectKey: analysis.projectKey, teamworkGraph: graph };
+  return { ...evidence, source: analysis.source, scopeLabel: analysis.scopeLabel, projectKey: analysis.projectKey, teamworkGraph: graph };
 }
 
 export async function criticalPath(payload) {
   const { projectKey } = inputsOf(payload);
-  const analysis = await analyseProject(projectKey, projectKey ? 'all' : undefined);
+  const analysis = await analyseProject(projectKey, undefined);
   return {
     source: analysis.source,
+    scopeLabel: analysis.scopeLabel,
     projectKey: analysis.projectKey,
     durationDays: analysis.durationDays,
     durationBasis: analysis.durationBasis,
@@ -149,7 +180,7 @@ export async function simulateSlip(payload) {
   let tasks;
   let idMap = null;
   if (projectKey) {
-    const { issues } = await fetchProjectIssues(projectKey, 'all');
+    const { issues } = await resolveScope(projectKey, undefined);
     tasks = issuesToTasks(issues).tasks;
     // Allow demo ids (T19) to resolve to seeded issue keys.
     const byDemoId = new Map(tasks.filter((t) => t.demoId).map((t) => [t.demoId, t.id]));
@@ -174,7 +205,7 @@ const resolver = new Resolver();
 
 resolver.define('getAnalysis', async ({ payload }) => {
   const { projectKey, mode } = payload || {};
-  const analysis = await analyseProject(projectKey, mode || 'all');
+  const analysis = await analyseProject(projectKey, mode);
   // Teamwork Graph owner context, shown on the project page. Best-effort:
   // empty/error degrades to an honest note inside the result.
   analysis.teamworkGraph = analysis.assigneeAccountIds?.length
@@ -193,9 +224,9 @@ resolver.define('getAnalysis', async ({ payload }) => {
 resolver.define('resetBaseline', async ({ payload }) => {
   const { projectKey, mode } = payload || {};
   if (!projectKey) throw new Error('projectKey is required');
-  const analysis = await analyseProject(projectKey, mode || 'all');
+  const analysis = await analyseProject(projectKey, mode);
   const snap = makeSnapshot(analysis, todayIso());
-  await storage.set(`baseline:${projectKey}:${mode || 'all'}`, snap);
+  await storage.set(`baseline:${projectKey}:${analysis.effectiveMode}`, snap);
   return {
     message: `Baseline reset today (${snap.capturedAt}) at ${snap.durationDays} working days.`,
   };
@@ -221,7 +252,7 @@ resolver.define('simulate', async ({ payload }) => {
   if (mode === 'demo-builtin' || !projectKey) {
     tasks = demoTasks();
   } else {
-    const { issues, truncated, cap } = await fetchProjectIssues(projectKey, mode || 'all');
+    const { issues } = await resolveScope(projectKey, mode);
     tasks = issuesToTasks(issues).tasks;
   }
   try { return simulateSlipCalc(tasks, taskId, Number(extraDays) || 0); }
@@ -232,14 +263,17 @@ resolver.define('getIssueContext', async ({ payload, context }) => {
   const issueKey = payload?.issueKey || context?.extension?.issue?.key;
   const projectKey = payload?.projectKey || context?.extension?.project?.key;
   if (!issueKey || !projectKey) return { error: 'issue or project context missing' };
-  // Prefer demo-issue analysis when the issue is part of the demo dataset.
-  let analysis = await analyseProject(projectKey, 'demo');
-  let task = analysis.tasks.find((t) => t.id === issueKey);
+  // Same default scope as the project page and Rovo (auto: demo dataset
+  // when seeded, else all issues) so durations match on every surface.
+  const analysis = await analyseProject(projectKey, undefined);
+  const task = analysis.tasks.find((t) => t.id === issueKey);
   if (!task) {
-    analysis = await analyseProject(projectKey, 'all');
-    task = analysis.tasks.find((t) => t.id === issueKey);
+    return {
+      error: `This issue is outside the current CriticalPath dataset scope (${analysis.scopeLabel}, ${analysis.durationDays} working days). Switch the Dataset selector on the CriticalPath project page to analyse it.`,
+      scopeLabel: analysis.scopeLabel,
+      projectDurationDays: analysis.durationDays,
+    };
   }
-  if (!task) return { error: `issue ${issueKey} not found in project ${projectKey}` };
   const byId = new Map(analysis.tasks.map((t) => [t.id, t]));
   const name = (id) => `${id} ${byId.get(id)?.name || ''}`.trim();
   return {
@@ -252,6 +286,7 @@ resolver.define('getIssueContext', async ({ payload, context }) => {
     blockedBy: task.preds.map(name),
     blocking: task.successors.map(name),
     projectDurationDays: analysis.durationDays,
+    scopeLabel: analysis.scopeLabel,
     criticalChain: analysis.criticalChain.map((t) => t.id).join(' -> '),
     verdict: task.isCritical
       ? 'On the critical path: any slip here moves the project finish day-for-day.'

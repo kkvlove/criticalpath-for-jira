@@ -47,6 +47,14 @@ function GanttRow({ task, duration }) {
   );
 }
 
+// UI Kit Select value must be the option object, not the raw string,
+// otherwise the closed control renders blank with no label.
+const DATASET_OPTIONS = [
+  { label: 'Auto (demo dataset if loaded, else all issues)', value: 'auto' },
+  { label: 'All issues in this project', value: 'all' },
+  { label: 'Demo dataset issues only', value: 'demo' },
+];
+
 const SEVERITY_GROUPS = [
   { key: 'critical', label: 'Critical risks', appearance: 'removed' },
   { key: 'high', label: 'High risks', appearance: 'moved' },
@@ -55,7 +63,7 @@ const SEVERITY_GROUPS = [
 
 const App = () => {
   const [projectKey, setProjectKey] = useState(null);
-  const [mode, setMode] = useState('all');
+  const [mode, setMode] = useState('auto');
   const [analysis, setAnalysis] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -84,7 +92,7 @@ const App = () => {
     view.getContext().then((ctx) => {
       const key = ctx?.extension?.project?.key;
       setProjectKey(key);
-      load(key, 'all');
+      load(key, 'auto');
     });
   }, []);
 
@@ -148,11 +156,8 @@ const App = () => {
       <Inline space="space.100" alignBlock="center">
         <Select
           label="Dataset"
-          value={mode}
-          options={[
-            { label: 'All issues in this project', value: 'all' },
-            { label: 'Demo dataset issues only', value: 'demo' },
-          ]}
+          value={DATASET_OPTIONS.find((o) => o.value === mode) || DATASET_OPTIONS[0]}
+          options={DATASET_OPTIONS}
           onChange={(e) => {
             setMode(e.value);
             load(projectKey, e.value);
@@ -172,6 +177,7 @@ const App = () => {
         <Stack space="space.200">
           <Inline space="space.200">
             <Lozenge appearance="inprogress">{analysis.durationDays} working days</Lozenge>
+            {analysis.scopeLabel && <Lozenge appearance="success">{analysis.scopeLabel}</Lozenge>}
             {analysis.finishDate && (
               <Lozenge appearance="moved">
                 {analysis.startDate} → {analysis.finishDate}
@@ -257,7 +263,7 @@ const App = () => {
           })}
 
           <Heading size="medium">Critical task owners — Teamwork Graph</Heading>
-          {twg?.owners?.length > 0 ? (
+          {twg?.owners?.some((o) => o.assignedWorkItemsInGraph > 0 || o.teams?.length) ? (
             <Stack space="space.050">
               {twg.owners.map((o, i) => (
                 <Text key={i}>

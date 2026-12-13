@@ -36,7 +36,7 @@ const App = () => {
       <Text>Duration {data.dur}d · early start day {data.es} · early finish day {data.ef}</Text>
       <Text>Blocked by: {data.blockedBy.join('; ') || 'nothing'}</Text>
       <Text>Blocking: {data.blocking.join('; ') || 'nothing'}</Text>
-      <Text>Project duration {data.projectDurationDays} days. Chain: {data.criticalChain}</Text>
+      <Text>Project duration {data.projectDurationDays} working days{data.scopeLabel ? ` (${data.scopeLabel})` : ''}. Chain: {data.criticalChain}</Text>
     </Stack>
   );
 };
