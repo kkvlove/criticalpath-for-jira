@@ -9,7 +9,7 @@ Atlassian Codegeist 2026 (Specialized Industries; Agents / MCP / Teamwork Graph)
   fan-out, unowned critical work), critical-owner Teamwork Graph context,
   delay attribution against a stored baseline, and slip simulation
   ("what if this task slips N days?").
-- **Issue panel**: per-issue float, early dates, blockers and critical status.
+- **Issue panel**: per-issue float, early start/finish day offsets, blockers and critical status.
 - **Rovo agent**: answers delay questions using only computed evidence
   (float, chain, slip impact) — no invented dates.
 - **MCP tools**: the same three actions exposed as managed MCP tools.
@@ -35,5 +35,5 @@ engine is a pure function (`src/cpm.js`) with unit tests (`npm test`).
 npm install
 npm test
 forge deploy
-forge install --demo-site -p Jira
+forge install -p Jira
 ```
